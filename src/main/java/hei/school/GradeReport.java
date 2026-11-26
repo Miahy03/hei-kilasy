@@ -6,6 +6,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,7 +64,7 @@ public class GradeReport {
                 } else {
                     BigDecimal raw = (BigDecimal) row.get("raw_points");
                     BigDecimal max = (BigDecimal) row.get("max_points");
-                    BigDecimal grade = raw.multiply(new BigDecimal("20")).divide(max, 1, RoundingMode.HALF_UP);
+                    BigDecimal grade = penalizedGrade(raw, max, deadline, submittedAt);
                     line.put("status", "CORRIGÉ");
                     line.put("grade", grade);
                     line.put("feedback", row.get("feedback"));
@@ -82,5 +83,15 @@ public class GradeReport {
         report.put("exercises", lines);
         report.put("average", graded == 0 ? null : total.divide(new BigDecimal(graded), 2, RoundingMode.HALF_UP));
         return report;
+    }
+
+    public static BigDecimal penalizedGrade(BigDecimal raw, BigDecimal max,
+                                            LocalDate deadline, LocalDateTime submittedAt) {
+        long daysLate = Math.max(0, ChronoUnit.DAYS.between(deadline, submittedAt.toLocalDate()));
+        BigDecimal penalty = new BigDecimal("0.1").multiply(BigDecimal.valueOf(Math.min(daysLate, 5)));
+        BigDecimal factor = BigDecimal.ONE.subtract(penalty);
+        return raw.multiply(new BigDecimal("20")).multiply(factor)
+                .divide(max, 1, RoundingMode.HALF_UP)
+                .max(BigDecimal.ZERO);
     }
 }
