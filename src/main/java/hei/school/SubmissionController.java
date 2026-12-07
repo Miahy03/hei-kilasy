@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,11 +26,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SubmissionController {
 
+    private static final Logger log = LoggerFactory.getLogger(SubmissionController.class);
+
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private JavaMailSender mailSender;
+
+    @Autowired
+    private SmsSender smsSender;
 
     @PostMapping("/exercises/{id}/submissions")
     public ResponseEntity<?> submit(@PathVariable long id, @RequestBody Map<String, Object> body) {
@@ -159,6 +166,20 @@ public class SubmissionController {
         message.setText(text);
         mailSender.send(message);
         System.out.println("Email de note envoyé à " + row.get("email"));
+
+        // notify the student by SMS; a provider failure must not unpublish the grade
+        String phone = (String) row.get("phone");
+        if (phone != null && !phone.isBlank()) {
+            String smsText = "Votre note pour « " + title + " » est disponible : "
+                    + grade.toPlainString().replace('.', ',') + "/20.";
+            try {
+                smsSender.send(phone, smsText);
+            } catch (RuntimeException ex) {
+                log.error("Échec de l'envoi du SMS à {} : la note reste publiée", phone, ex);
+            }
+        } else {
+            log.warn("Aucun numéro de téléphone pour {} : SMS non envoyé", row.get("email"));
+        }
 
         Map<String, Object> result = new HashMap<>();
         result.put("id", id);
